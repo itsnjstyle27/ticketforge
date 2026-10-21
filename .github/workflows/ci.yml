@@ -1,0 +1,121 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  # Superseded pushes cancel; the concurrency suite is slow enough for this to matter.
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # CI-only values. Nothing here is a real credential.
+  JWT_ACCESS_SECRET: ci-access-secret-0123456789-abcdefghijklmnopqrst
+  TICKET_QR_SECRET: ci-qr-secret-0123456789-abcdefghijklmnopqrstuvwx
+  EMAIL_TOKEN_SECRET: ci-email-secret-0123456789-abcdefghijklmnopqrs
+  MOCK_PAYMENT_SECRET: ci-mock-payment-secret-0123456789-abcdefghij
+  PAYMENT_PROVIDER: mock
+
+jobs:
+  checks:
+    name: Lint, types, unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: postgresql://unused:unused@localhost:5432/unused
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+
+  database:
+    name: Integration + concurrency proof (PostgreSQL, Redis)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: ticketforge
+          POSTGRES_PASSWORD: ticketforge
+          POSTGRES_DB: ticketforge_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ticketforge" --health-interval 5s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:8-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://ticketforge:ticketforge@localhost:5432/ticketforge_test
+      DATABASE_URL_TEST: postgresql://ticketforge:ticketforge@localhost:5432/ticketforge_test
+      # Runs the key-value contract tests against a real Redis (the Lua sliding window, GETBIT order).
+      REDIS_URL: redis://localhost:6379
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Raise max_connections for the concurrency suite
+        run: |
+          PGPASSWORD=ticketforge psql -h localhost -U ticketforge -d ticketforge_test -c "ALTER SYSTEM SET max_connections = 300"
+          docker restart "$(docker ps -q --filter ancestor=postgres:17-alpine)"
+          until PGPASSWORD=ticketforge pg_isready -h localhost -U ticketforge; do sleep 1; done
+      - run: pnpm test:integration
+      # THE GATE. If the concurrency proof fails, nothing ships. (Runners have two cores, which narrows
+      # race windows: the pool size is pinned in test config so results stay comparable.)
+      - run: pnpm test:concurrency
+        timeout-minutes: 10
+      - name: Schema drift check
+        working-directory: server
+        run: pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+
+  build:
+    name: Production build and images
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: [checks]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - uses: docker/setup-buildx-action@v3
+      - name: Build api, worker and web images
+        run: |
+          for target in api worker web; do
+            docker buildx build --target "$target" -f docker/Dockerfile -t "ticketforge-$target:ci" --load .
+          done
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm audit --prod --audit-level high

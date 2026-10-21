@@ -1,0 +1,44 @@
+{
+  "name": "ticketforge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "TicketForge: a high-concurrency primary-market ticket booking platform. Live seat maps, PostgreSQL row-locked holds, idempotent payments and signed single-use tickets.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "packageManager": "pnpm@11.25.0",
+  "scripts": {
+    "setup:env": "node scripts/setup-env.mjs",
+    "build:shared": "pnpm --filter @ticketforge/shared build",
+    "dev": "pnpm build:shared && pnpm -r --parallel --stream run \"/^dev(:api|:worker)?$/\"",
+    "dev:api": "pnpm --filter @ticketforge/server dev:api",
+    "dev:worker": "pnpm --filter @ticketforge/server dev:worker",
+    "dev:client": "pnpm --filter @ticketforge/client dev",
+    "start:local": "pnpm build:shared && pnpm --filter @ticketforge/server build && pnpm --parallel --stream --filter @ticketforge/server --filter @ticketforge/client run \"/^(start|start:worker|dev)$/\"",
+    "services:local": "pnpm --filter @ticketforge/server services:local",
+    "build": "pnpm build:shared && pnpm --filter @ticketforge/server build && pnpm --filter @ticketforge/client build",
+    "lint": "eslint .",
+    "typecheck": "pnpm build:shared && pnpm -r --filter !@ticketforge/shared typecheck",
+    "test": "pnpm build:shared && pnpm -r test",
+    "test:integration": "pnpm build:shared && pnpm --filter @ticketforge/server test:integration",
+    "test:concurrency": "pnpm build:shared && pnpm --filter @ticketforge/server test:concurrency",
+    "check": "pnpm lint && pnpm typecheck && pnpm test",
+    "db:migrate": "pnpm --filter @ticketforge/server db:migrate",
+    "db:deploy": "pnpm --filter @ticketforge/server db:deploy",
+    "db:seed": "pnpm --filter @ticketforge/server db:seed",
+    "db:reset": "pnpm --filter @ticketforge/server db:reset",
+    "db:studio": "pnpm --filter @ticketforge/server db:studio",
+    "bench:contention": "pnpm --filter @ticketforge/server bench:contention",
+    "load:tokens": "pnpm --filter @ticketforge/server load:tokens"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.13.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "17.13.0",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.71.2"
+  }
+}

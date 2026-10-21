@@ -1,0 +1,5 @@
+# LF everywhere: shell scripts and Dockerfiles break inside Linux containers with CRLF.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary

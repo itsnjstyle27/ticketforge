@@ -1,0 +1,13 @@
+**/node_modules
+**/dist
+server/src/generated
+.git
+.local
+.env
+.env.*
+!.env.example
+load/tokens.json
+load/results
+**/*.log
+**/coverage
+docs

@@ -1,0 +1,116 @@
+# Single-host production topology. Honest for a portfolio deployment: one region, one primary.
+#   cp .env.example .env.production   # real secrets, PAYMENT_PROVIDER=razorpay, SITE_ADDRESS=your.domain
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+services:
+  web:
+    build: { context: ., dockerfile: docker/Dockerfile, target: web }
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+      API_UPSTREAMS: api:4000
+    volumes:
+      - caddydata:/data
+    depends_on: [api]
+
+  api:
+    build: { context: ., dockerfile: docker/Dockerfile, target: api }
+    restart: unless-stopped
+    env_file: .env.production
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      # Through PgBouncer (transaction mode): many API connections share a few real ones.
+      DATABASE_URL: postgresql://${PG_USER:-ticketforge}:${PG_PASSWORD:?set PG_PASSWORD}@pgbouncer:5432/ticketforge
+      # LISTEN cannot go through transaction pooling.
+      DATABASE_DIRECT_URL: postgresql://${PG_USER:-ticketforge}:${PG_PASSWORD}@postgres:5432/ticketforge
+      REDIS_URL: redis://redis:6379
+    # Stateless by design (JWTs, Redis fan-out), so scaling out needs no coordination.
+    deploy:
+      replicas: 2
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      pgbouncer: { condition: service_started }
+      redis: { condition: service_healthy }
+
+  worker:
+    build: { context: ., dockerfile: docker/Dockerfile, target: worker }
+    restart: unless-stopped
+    env_file: .env.production
+    environment:
+      NODE_ENV: production
+      TF_PROCESS: ticketforge-worker
+      DATABASE_URL: postgresql://${PG_USER:-ticketforge}:${PG_PASSWORD}@pgbouncer:5432/ticketforge
+      DATABASE_DIRECT_URL: postgresql://${PG_USER:-ticketforge}:${PG_PASSWORD}@postgres:5432/ticketforge
+      REDIS_URL: redis://redis:6379
+    # Exactly one. Every job uses SKIP LOCKED, so a second would be safe, just redundant.
+    deploy:
+      replicas: 1
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  migrate:
+    build: { context: ., dockerfile: docker/Dockerfile, target: migrate }
+    environment:
+      DATABASE_URL: postgresql://${PG_USER:-ticketforge}:${PG_PASSWORD}@postgres:5432/ticketforge
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.25.2-p0
+    restart: unless-stopped
+    environment:
+      DB_HOST: postgres
+      DB_USER: ${PG_USER:-ticketforge}
+      DB_PASSWORD: ${PG_PASSWORD}
+      AUTH_TYPE: scram-sha-256
+      # A server connection returns to the pool at COMMIT. node-postgres uses unnamed statements,
+      # and transaction-scoped advisory locks die with the transaction, so both are safe here.
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: 1000
+      DEFAULT_POOL_SIZE: 40
+      # Session settings the app passes at startup (TimeZone) are set on the server instead.
+      IGNORE_STARTUP_PARAMETERS: extra_float_digits,options
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${PG_USER:-ticketforge}
+      POSTGRES_PASSWORD: ${PG_PASSWORD}
+      POSTGRES_DB: ticketforge
+    command:
+      - postgres
+      - -c
+      - timezone=UTC
+      - -c
+      - idle_in_transaction_session_timeout=30000
+      - -c
+      - log_lock_waits=on
+      - -c
+      - log_min_duration_statement=250
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_USER:-ticketforge}"]
+      interval: 10s
+      retries: 10
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    # allkeys-lru may evict rate-limit windows or the seat bitmap under memory pressure. That is only
+    # acceptable because nothing in Redis is authoritative: if holds lived here, an eviction would be
+    # a double sale.
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru --appendonly no
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      retries: 10
+
+volumes:
+  pgdata:
+  caddydata:
