@@ -21,20 +21,28 @@ const tabs = [
 export default function AdminRoutes() {
   return (
     <div className="space-y-6">
-      <nav className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1" aria-label="Admin">
-        {tabs.map(({ to, label, icon: Icon, end }) => (
-          <NavLink
-            key={to}
-            to={to}
-            end={end}
-            className={({ isActive }) =>
-              `inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium ${isActive ? "bg-ink-100 text-ink-950" : "bg-ink-850 text-ink-300 hover:text-ink-100"}`
-            }
-          >
-            <Icon className="size-4" /> {label}
-          </NavLink>
-        ))}
-      </nav>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="eyebrow">Box office</p>
+          <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight">Admin console</h1>
+        </div>
+        <nav className="-mx-4 flex max-w-[calc(100%+2rem)] gap-1 overflow-x-auto px-4 sm:mx-0 sm:max-w-full sm:rounded-2xl sm:border sm:border-ink-700/80 sm:bg-ink-850/80 sm:p-1" aria-label="Admin">
+          {tabs.map(({ to, label, icon: Icon, end }) => (
+            <NavLink
+              key={to}
+              to={to}
+              end={end}
+              className={({ isActive }) =>
+                `inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium transition-colors ${
+                  isActive ? "bg-ink-700 text-ink-100 shadow-sm ring-1 ring-ink-600" : "text-ink-400 hover:text-ink-100"
+                }`
+              }
+            >
+              <Icon className="size-4" /> {label}
+            </NavLink>
+          ))}
+        </nav>
+      </div>
       <Routes>
         <Route index element={<AdminOverviewPage />} />
         <Route path="new" element={<AdminCreatePage />} />

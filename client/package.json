@@ -12,6 +12,8 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "5.3.0",
+    "@fontsource-variable/inter": "5.3.0",
     "@tanstack/react-query": "5.104.2",
     "@ticketforge/shared": "workspace:*",
     "lucide-react": "1.59.0",

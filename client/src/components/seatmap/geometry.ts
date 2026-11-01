@@ -2,7 +2,8 @@ import type { SeatMapLayout } from "@ticketforge/shared";
 
 /** Seat spacing in layout units (matches the server's layout generator). */
 export const PITCH = 26;
-export const PADDING = 16;
+/** Canvas margin in CSS pixels; wide enough for the row letters printed beside each row. */
+export const PADDING = 28;
 
 export interface SpatialIndex {
   buckets: Map<string, number[]>;
@@ -60,4 +61,28 @@ export function sectionLabels(layout: SeatMapLayout): Array<{ name: string; x: n
     e.minY = Math.min(e.minY, seat.y);
   }
   return layout.sections.map((section, i) => ({ name: section.name, x: (extents[i]!.minX + extents[i]!.maxX) / 2, y: extents[i]!.minY - 20 }));
+}
+
+/** A row letter at each end of every row, so a seat can be found from either aisle. */
+export function rowLabels(layout: SeatMapLayout): Array<{ text: string; y: number; left: number; right: number }> {
+  const rows = new Map<string, { text: string; y: number; left: number; right: number }>();
+  for (const seat of layout.seats) {
+    const key = `${seat.sectionIdx}:${seat.row}`;
+    const row = rows.get(key);
+    if (!row) rows.set(key, { text: seat.row, y: seat.y, left: seat.x, right: seat.x });
+    else {
+      row.left = Math.min(row.left, seat.x);
+      row.right = Math.max(row.right, seat.x);
+    }
+  }
+  return [...rows.values()].map((row) => ({ ...row, left: row.left - PITCH * 0.85, right: row.right + PITCH * 0.85 }));
+}
+
+/** Free seats per section, from the packed status string. */
+export function freeBySection(layout: SeatMapLayout, status: string): number[] {
+  const free = layout.sections.map(() => 0);
+  layout.seats.forEach((seat, i) => {
+    if (status[i] === "A") free[seat.sectionIdx]! += 1;
+  });
+  return free;
 }

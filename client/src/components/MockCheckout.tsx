@@ -43,7 +43,7 @@ export function MockCheckout({ session, open, onClose, onPaid }: Props) {
   return (
     <Modal open={open} onClose={() => !busy && onClose()} title="Test payment">
       <div className="space-y-4">
-        <div className="rounded-xl border border-ink-600 bg-gradient-to-br from-ink-800 to-ink-850 p-4">
+        <div className="rounded-2xl bg-gradient-to-br from-violet-600/50 via-ink-800 to-ink-850 p-5 shadow-xl shadow-black/40 ring-1 ring-white/10">
           <div className="flex items-center justify-between text-xs text-ink-400">
             <span>TicketForge · {session.reference}</span>
             <CreditCard className="size-4" />

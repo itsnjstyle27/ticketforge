@@ -1,5 +1,6 @@
 import type { AdminScheduleRow } from "@ticketforge/shared";
 import { useQuery } from "@tanstack/react-query";
+import { Armchair, CalendarRange, IndianRupee } from "lucide-react";
 import { Link } from "react-router";
 import { Badge, Notice, Spinner, Stat } from "../../components/ui";
 import { api, errorMessage } from "../../lib/api";
@@ -17,13 +18,13 @@ export function AdminOverviewPage() {
   return (
     <div className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-3">
-        <Stat label="Revenue (sold seats)" value={formatMinor(revenue)} />
-        <Stat label="Seats sold" value={sold.toLocaleString("en-IN")} hint={`of ${capacity.toLocaleString("en-IN")} published`} />
-        <Stat label="Shows" value={rows.length} hint={`${rows.filter((r) => r.status === "DRAFT").length} drafts`} />
+        <Stat label="Revenue (sold seats)" value={formatMinor(revenue)} icon={<IndianRupee />} />
+        <Stat label="Seats sold" value={sold.toLocaleString("en-IN")} hint={`of ${capacity.toLocaleString("en-IN")} published`} icon={<Armchair />} />
+        <Stat label="Shows" value={rows.length} hint={`${rows.filter((r) => r.status === "DRAFT").length} drafts`} icon={<CalendarRange />} />
       </div>
       <div className="card overflow-x-auto">
         <table className="w-full min-w-[720px] text-sm">
-          <thead className="text-left text-xs tracking-wide text-ink-400 uppercase">
+          <thead className="bg-ink-900/40 text-left text-xs tracking-wide text-ink-400 uppercase">
             <tr className="border-b border-ink-700">
               <th className="px-4 py-3 font-medium">Show</th>
               <th className="px-4 py-3 font-medium">When</th>
@@ -50,8 +51,8 @@ export function AdminOverviewPage() {
                 <td className="px-4 py-3 text-right tabular-nums">
                   {r.soldSeats}
                   <span className="text-ink-400">/{r.totalSeats}</span>
-                  <div className="mt-1 ml-auto h-1.5 w-20 overflow-hidden rounded-full bg-ink-700">
-                    <div className="h-full bg-brand-400" style={{ width: `${r.totalSeats ? (r.soldSeats / r.totalSeats) * 100 : 0}%` }} />
+                  <div className="mt-1.5 ml-auto h-1.5 w-24 overflow-hidden rounded-full bg-ink-700">
+                    <div className="h-full rounded-full bg-gradient-to-r from-brand-400 to-ember-500" style={{ width: `${r.totalSeats ? (r.soldSeats / r.totalSeats) * 100 : 0}%` }} />
                   </div>
                 </td>
                 <td className="px-4 py-3 text-right font-medium tabular-nums">{formatMinor(r.revenueMinor)}</td>

@@ -1,6 +1,6 @@
 import type { ScheduleDashboard, SeatMapResponse } from "@ticketforge/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Ban, Undo2 } from "lucide-react";
+import { Activity, ArrowLeft, Ban, IndianRupee, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { SeatCanvas } from "../../components/seatmap/SeatCanvas";
@@ -11,6 +11,44 @@ import { formatDateTime, formatDuration, formatMinor } from "../../lib/format";
 import { useLiveSeatStatus } from "../../lib/live-status";
 
 const NONE: ReadonlySet<string> = new Set();
+
+const SEAT_STATES = [
+  { key: "sold", label: "Sold", color: "bg-brand-400" },
+  { key: "held", label: "On hold", color: "bg-sky-400" },
+  { key: "available", label: "Available", color: "bg-ink-500" },
+  { key: "blocked", label: "Blocked", color: "bg-red-400/70" },
+] as const;
+
+/** Where every seat is right now, as one stacked bar. */
+function SeatStateBar({ seats }: { seats: ScheduleDashboard["seats"] }) {
+  const total = Math.max(seats.total, 1);
+  return (
+    <section className="card space-y-4 p-5" aria-label="Seat states">
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className="font-display text-lg font-semibold">Seat inventory</h3>
+        <p className="text-sm text-ink-400">
+          <span className="font-semibold text-ink-100 tabular-nums">{Math.round((seats.sold / total) * 100)}%</span> sold of {seats.total.toLocaleString("en-IN")}
+        </p>
+      </div>
+      <div className="flex h-3 overflow-hidden rounded-full bg-ink-800">
+        {SEAT_STATES.map(({ key, color }) => (
+          <div key={key} className={`${color} h-full transition-[width] duration-500`} style={{ width: `${(seats[key] / total) * 100}%` }} />
+        ))}
+      </div>
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {SEAT_STATES.map(({ key, label, color }) => (
+          <div key={key} className="flex items-center gap-2.5">
+            <span className={`size-2.5 rounded-full ${color}`} />
+            <div>
+              <dt className="text-xs text-ink-400">{label}</dt>
+              <dd className="font-display text-lg leading-tight font-semibold tabular-nums">{seats[key].toLocaleString("en-IN")}</dd>
+            </div>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
 
 function HoldCountdown({ expiresAt }: { expiresAt: string }) {
   const remaining = useRemaining(expiresAt, 1000);
@@ -65,7 +103,7 @@ export function AdminSchedulePage() {
           <Link to="/admin" className="inline-flex items-center gap-1.5 text-sm text-ink-300 hover:text-ink-100">
             <ArrowLeft className="size-4" /> Shows
           </Link>
-          <h1 className="mt-2 text-2xl font-bold tracking-tight">{d.title}</h1>
+          <h2 className="mt-2 font-display text-2xl font-semibold tracking-tight">{d.title}</h2>
           <p className="text-sm text-ink-300">{formatDateTime(d.startsAt)} · refreshes every 3 s</p>
         </div>
         <Link to={`/shows/${scheduleId}`} className="text-sm font-semibold text-brand-300 hover:underline">
@@ -79,15 +117,13 @@ export function AdminSchedulePage() {
         </Notice>
       )}
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-6">
-        <Stat label="Available" value={d.seats.available} />
-        <Stat label="On hold" value={d.seats.held} />
-        <Stat label="Sold" value={d.seats.sold} hint={`of ${d.seats.total}`} />
-        <Stat label="Blocked" value={d.seats.blocked} />
-        <Stat label="Revenue" value={formatMinor(d.revenueMinor)} />
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
+        <SeatStateBar seats={d.seats} />
+        <Stat label="Revenue" value={formatMinor(d.revenueMinor)} icon={<IndianRupee />} />
         <Stat
           label="Hold conversion (1h)"
-          value={conversion === null ? "—" : `${Math.round(conversion * 100)}%`}
+          icon={<Activity />}
+          value={conversion === null ? "n/a" : `${Math.round(conversion * 100)}%`}
           hint={`${d.lastHour.converted}/${d.lastHour.holds} holds · ${d.lastHour.expired} expired`}
           tone={conversion !== null && d.lastHour.holds >= 5 && conversion < 0.3 ? "bad" : undefined}
         />
@@ -97,7 +133,7 @@ export function AdminSchedulePage() {
         <section className="card min-w-0 p-4 sm:p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="font-semibold">Seat operations</h2>
+              <h3 className="font-display text-lg font-semibold">Seat operations</h3>
               <p className="text-xs text-ink-400">Click available seats to block them (house seats, broken seats), or blocked seats to unblock.</p>
             </div>
             {marked.size > 0 && <Badge tone="danger">{marked.size} marked</Badge>}
@@ -136,7 +172,7 @@ export function AdminSchedulePage() {
 
         <aside className="space-y-4">
           <section className="card p-5">
-            <h2 className="mb-3 font-semibold">Active holds ({d.activeHolds.length})</h2>
+            <h3 className="mb-3 font-display text-lg font-semibold">Active holds ({d.activeHolds.length})</h3>
             {d.activeHolds.length === 0 ? (
               <p className="text-sm text-ink-400">Nobody is holding seats right now.</p>
             ) : (
@@ -166,7 +202,7 @@ export function AdminSchedulePage() {
             )}
           </section>
           <section className="card p-5">
-            <h2 className="font-semibold">Most active accounts (1h)</h2>
+            <h3 className="font-display text-lg font-semibold">Most active accounts (1h)</h3>
             <p className="mb-3 text-xs text-ink-400">Holds per account: the scalper signal no error metric shows.</p>
             <ul className="space-y-2 text-sm">
               {d.holdsPerUserTop.map((t) => (

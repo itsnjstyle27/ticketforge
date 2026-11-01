@@ -1,6 +1,6 @@
 import type { SeatMapLayout } from "@ticketforge/shared";
 import { describe, expect, it } from "vitest";
-import { PADDING, PITCH, buildIndex, fitScale, hitTest, sectionLabels } from "./geometry";
+import { PADDING, PITCH, buildIndex, fitScale, freeBySection, hitTest, rowLabels, sectionLabels } from "./geometry";
 
 function grid(rows: number, cols: number): SeatMapLayout {
   const seats = [];
@@ -70,5 +70,28 @@ describe("layout fitting", () => {
     expect(labels.map((l) => l.name)).toEqual(["Front", "Back"]);
     expect(labels[0]!.y).toBeLessThan(labels[1]!.y);
     expect(labels[0]!.x).toBeCloseTo(13 + 4.5 * PITCH);
+  });
+});
+
+describe("row labels and section counts", () => {
+  const layout = grid(4, 10);
+
+  it("puts one label at each end of every row", () => {
+    const labels = rowLabels(layout);
+    expect(labels.map((l) => l.text)).toEqual(["A", "B", "C", "D"]);
+    const first = labels[0]!;
+    expect(first.y).toBe(100);
+    expect(first.left).toBeCloseTo(13 - PITCH * 0.85);
+    expect(first.right).toBeCloseTo(13 + 9 * PITCH + PITCH * 0.85);
+  });
+
+  it("keeps rows with the same letter in different sections apart", () => {
+    const twoSections = { ...layout, seats: layout.seats.map((s) => ({ ...s, row: "A" })) };
+    expect(rowLabels(twoSections)).toHaveLength(2);
+  });
+
+  it("counts free seats per section from the status string", () => {
+    const status = "A".repeat(15) + "S".repeat(5) + "H".repeat(10) + "A".repeat(10);
+    expect(freeBySection(layout, status)).toEqual([15, 10]);
   });
 });

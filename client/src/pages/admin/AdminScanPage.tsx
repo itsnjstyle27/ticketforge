@@ -73,7 +73,7 @@ export function AdminScanPage() {
 
   return (
     <div className="mx-auto max-w-xl space-y-5">
-      <h1 className="text-2xl font-bold tracking-tight">Gate scan</h1>
+      <h2 className="font-display text-2xl font-semibold tracking-tight">Gate scan</h2>
       {window.BarcodeDetector && (
         <Button variant="secondary" onClick={() => setCamera((c) => !c)}>
           {camera ? <CameraOff className="size-4" /> : <Camera className="size-4" />} {camera ? "Stop camera" : "Scan with camera"}

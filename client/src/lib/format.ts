@@ -40,3 +40,13 @@ export function relativeTime(iso: string, now = Date.now()) {
 export function titleCase(value: string) {
   return value.charAt(0).toUpperCase() + value.slice(1).toLowerCase().replaceAll("_", " ");
 }
+
+/**
+ * Seat labels are "<section> <row><number>" (e.g. "Floor A B12"). Split them for ticket layouts;
+ * anything that does not match comes back whole as the section.
+ */
+export function parseSeatLabel(label: string): { section: string; row: string | null; seat: string | null } {
+  const match = /^(.*\S)\s+([A-Z]{1,3})(\d+)$/.exec(label.trim());
+  if (!match) return { section: label, row: null, seat: null };
+  return { section: match[1]!, row: match[2]!, seat: match[3]! };
+}

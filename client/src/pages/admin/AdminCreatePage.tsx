@@ -91,7 +91,7 @@ export function AdminCreatePage() {
   if (setup) {
     return (
       <div className="mx-auto max-w-2xl space-y-5">
-        <h1 className="text-2xl font-bold tracking-tight">Publish “{setup.title}”</h1>
+        <h2 className="font-display text-2xl font-semibold tracking-tight">Publish “{setup.title}”</h2>
         <p className="text-sm text-ink-300">Assign a ticket type to every section. Publishing creates one sellable inventory row per seat and opens sales at the time you chose.</p>
         <div className="card divide-y divide-ink-700">
           {setup.sections.map((section) => (
@@ -121,7 +121,7 @@ export function AdminCreatePage() {
   const capacity = sections.reduce((s, x) => s + x.rows * x.seatsPerRow, 0);
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <h1 className="text-2xl font-bold tracking-tight">New show</h1>
+      <h2 className="font-display text-2xl font-semibold tracking-tight">New show</h2>
 
       <section className="card space-y-4 p-5">
         <h2 className="font-semibold">1 · Venue</h2>

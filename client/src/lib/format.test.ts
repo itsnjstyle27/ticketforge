@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDuration, formatMinor, relativeTime } from "./format";
+import { formatDuration, formatMinor, parseSeatLabel, relativeTime } from "./format";
 
 describe("formatting", () => {
   it("formats paise as rupees, dropping .00", () => {
@@ -20,5 +20,16 @@ describe("formatting", () => {
     const now = Date.parse("2026-10-18T12:00:00Z");
     expect(relativeTime("2026-10-18T12:10:00Z", now)).toBe("in 10 minutes");
     expect(relativeTime("2026-10-16T12:00:00Z", now)).toBe("2 days ago");
+  });
+});
+
+describe("seat labels", () => {
+  it("splits section, row and seat number", () => {
+    expect(parseSeatLabel("Floor A B12")).toEqual({ section: "Floor A", row: "B", seat: "12" });
+    expect(parseSeatLabel("Upper Tier AA3")).toEqual({ section: "Upper Tier", row: "AA", seat: "3" });
+  });
+
+  it("returns an unrecognised label whole", () => {
+    expect(parseSeatLabel("Standing")).toEqual({ section: "Standing", row: null, seat: null });
   });
 });

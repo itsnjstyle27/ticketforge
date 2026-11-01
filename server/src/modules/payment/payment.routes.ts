@@ -40,7 +40,7 @@ export async function paymentRoutes(app: FastifyInstance) {
 
   /**
    * The mock checkout sheet. Stands in for the customer completing (or failing) payment inside the
-   * gateway's UI, then — like the real gateway — delivers a signed webhook after a delay. Set
+   * gateway's UI, then (like the real gateway) delivers a signed webhook after a delay. Set
    * MOCK_WEBHOOK_DELAY_MS=-1 to drop the webhook and watch the reconciler recover the booking.
    */
   app.post(

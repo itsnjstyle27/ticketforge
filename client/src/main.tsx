@@ -9,6 +9,8 @@ import { useAuth } from "./lib/auth";
 import { HomePage } from "./pages/HomePage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { SchedulePage } from "./pages/SchedulePage";
+import "@fontsource-variable/inter";
+import "@fontsource-variable/bricolage-grotesque";
 import "./index.css";
 
 // Discovery and the seat map ship in the main bundle; everything else loads on demand. The admin

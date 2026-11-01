@@ -83,22 +83,36 @@ export function SeatList({ layout, status, selected, mine, isClickable, onSeatCl
   );
 }
 
-export function SeatLegend({ sections }: { sections: SeatMapLayout["sections"] }) {
-  const item = (color: string, label: string, extra = "") => (
+/** Chair-shaped swatch matching the canvas seats. */
+export function SeatSwatch({ color, outline = false }: { color: string; outline?: boolean }) {
+  return (
+    <svg viewBox="0 0 14 14" className="size-3.5 shrink-0" aria-hidden>
+      <rect x="1.4" y="0.5" width="11.2" height="4" rx="1.4" fill={color} stroke={outline ? "#3b4352" : "none"} />
+      <rect x="0.5" y="5.5" width="13" height="8" rx="2.2" fill={color} stroke={outline ? "#3b4352" : "none"} />
+    </svg>
+  );
+}
+
+/** Seat states. Section colours (what "available" looks like) are shown by the ticket type picker. */
+export function SeatLegend() {
+  const item = (color: string, label: string, outline = false) => (
     <span className="inline-flex items-center gap-1.5">
-      <span className={`size-3 rounded-[4px] ${extra}`} style={{ background: color }} aria-hidden />
+      <SeatSwatch color={color} outline={outline} />
       {label}
     </span>
   );
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-ink-300">
-      {sections.map((s) => (
-        <span key={s.id}>{item(s.colorHex, `${s.name} ${formatMinor(s.priceMinor)}`)}</span>
-      ))}
       {item("#ffffff", "Selected")}
       {item("#fbbf24", "Your hold")}
       {item("#3b4352", "On hold")}
-      {item("#232833", "Sold", "ring-1 ring-ink-600")}
+      {item("#232833", "Sold", true)}
+      <span className="inline-flex items-center gap-1.5">
+        <span className="grid size-3.5 place-items-center rounded-[3px] bg-ink-500">
+          <span className="size-1.5 rounded-full bg-white" />
+        </span>
+        Wheelchair space
+      </span>
     </div>
   );
 }
