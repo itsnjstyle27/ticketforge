@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import type { Redis } from "ioredis";
 import type { SeatUpdate } from "@ticketforge/shared";
 import { config } from "../config.js";
@@ -28,6 +29,8 @@ export interface EventBus {
 const CHANNEL = "tf_events";
 // NOTIFY payloads are capped at 8000 bytes; a sweep can release hundreds of seats at once.
 const MAX_UPDATES_PER_MESSAGE = 150;
+/** How long startup waits for the first Redis subscription before carrying on without it. */
+const SUBSCRIBE_WAIT_MS = 3_000;
 
 function chunk(event: BusEvent): BusEvent[] {
   if (event.kind !== "seats" || event.updates.length <= MAX_UPDATES_PER_MESSAGE) return [event];
@@ -89,16 +92,29 @@ class RedisBus implements EventBus {
     // A connection in subscriber mode accepts only (P)SUBSCRIBE commands: it must be dedicated.
     const sub = createRedisClient("bus-sub", this.url);
     this.sub = sub;
-    let ready = false;
-    sub.on("ready", () => {
-      if (ready) onReconnect();
-      ready = true;
-    });
     sub.on("message", (_channel: string, raw: string) => {
       const event = parse(raw);
       if (event) handler(event);
     });
-    await sub.subscribe(CHANNEL).catch((err: Error) => logger.warn({ err: err.message }, "Bus subscribe failed; will retry on reconnect"));
+    // SUBSCRIBE on every "ready", never straight after connecting: the client has no offline queue, so
+    // a command sent before the connection is up is rejected, and ioredis only restores subscriptions
+    // that once succeeded. Subscribing early therefore meant never receiving a single event.
+    let waiting = true;
+    const subscribed = new Promise<void>((resolve) => {
+      sub.on("ready", () => {
+        sub.subscribe(CHANNEL).then(
+          () => {
+            // Anything published before this point was missed, unless startup is still waiting on us.
+            if (!waiting) onReconnect();
+            resolve();
+          },
+          (err: Error) => logger.warn({ err: err.message }, "Bus subscribe failed; will retry on reconnect"),
+        );
+      });
+    });
+    // Bounded: an unreachable Redis must not stop the API from starting.
+    await Promise.race([subscribed, delay(SUBSCRIBE_WAIT_MS, undefined, { ref: false })]);
+    waiting = false;
   }
 
   async close() {
