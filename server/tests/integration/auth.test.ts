@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { db } from "../../src/infra/db.js";
 import { signEmailToken } from "../../src/modules/auth/tokens.js";
 import { PASSWORD, bearer, createUser, idemKey, seedSchedule, testApp } from "../factories.js";
@@ -76,6 +76,17 @@ describe("authentication", () => {
     const token = refreshCookie(await login("race@test.local"))!;
     const [a, b] = await Promise.all([refresh(token), refresh(token)]);
     expect([a.statusCode, b.statusCode].sort()).toEqual([200, 401]);
+  });
+
+  it("keeps the session when a refresh fails for any reason but a refused token", async () => {
+    await createUser({ email: "outage@test.local" });
+    const token = refreshCookie(await login("outage@test.local"))!;
+    const outage = vi.spyOn(db, "$transaction").mockRejectedValueOnce(new Error("connection lost"));
+    const failed = await refresh(token);
+    outage.mockRestore();
+    expect(failed.statusCode).toBe(500);
+    expect(failed.cookies).toHaveLength(0);
+    expect((await refresh(token)).statusCode).toBe(200);
   });
 
   it("logs out by revoking the session family", async () => {

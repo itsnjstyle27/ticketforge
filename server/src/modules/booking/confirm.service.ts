@@ -87,7 +87,7 @@ export async function confirmBooking(input: { gatewayOrderId: string; gatewayPay
         tx.payment.update({
           where: { id: payment.id },
           data: {
-            status: payment.status === "CREATED" || payment.status === "FAILED" ? "CAPTURED" : undefined,
+            status: payment.status === "CREATED" || payment.status === "FAILED" ? (gp.status === "refunded" ? "REFUNDED" : "CAPTURED") : undefined,
             gatewayPaymentId: payment.gateway_payment_id ?? gatewayPaymentId,
             capturedAt: payment.gateway_payment_id ? undefined : new Date(),
             lastError: null,
@@ -115,6 +115,14 @@ export async function confirmBooking(input: { gatewayOrderId: string; gatewayPay
         await recordCapture();
         await refundAll("payment_after_booking_closed", "orphan");
         return done("orphaned_refunded");
+      }
+
+      // Refunded at the gateway before we confirmed it (from the provider's dashboard, say): the
+      // customer has the money back, so no tickets.
+      if (gp.status === "refunded") {
+        await recordCapture();
+        await failBookingAndRelease(tx, booking);
+        return done("orphaned_refunded", "FAILED");
       }
 
       // ---- Amount verification against the gateway's own record ----

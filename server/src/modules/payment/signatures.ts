@@ -8,11 +8,11 @@ import { createHmac, timingSafeEqual } from "node:crypto";
  * Comparisons are constant-time: `a === b` exits at the first differing byte, which leaks the
  * signature one byte at a time to anyone patient enough to measure. It costs one line to close.
  */
-export function hmacHex(secret: string, data: string | Buffer): string {
+function hmacHex(secret: string, data: string | Buffer): string {
   return createHmac("sha256", secret).update(data).digest("hex");
 }
 
-export function safeEqual(expected: string, given: string): boolean {
+function safeEqual(expected: string, given: string): boolean {
   const a = Buffer.from(expected, "utf8");
   const b = Buffer.from(given, "utf8");
   // timingSafeEqual throws on unequal lengths; length is not secret, so checking it first leaks nothing.

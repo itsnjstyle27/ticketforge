@@ -7,7 +7,7 @@ import { MockCheckout } from "../components/MockCheckout";
 import { Poster } from "../components/Poster";
 import { Button, Notice, Skeleton, Spinner, Steps, toast } from "../components/ui";
 import { ApiError, api, errorMessage, newIdempotencyKey } from "../lib/api";
-import { syncServerClock, useRemaining } from "../lib/clock";
+import { serverNow, syncServerClock, useRemaining } from "../lib/clock";
 import { formatDate, formatDuration, formatMinor, formatTime, parseSeatLabel } from "../lib/format";
 
 /** The server's default hold length (HOLD_TTL_SECONDS). Only scales the ring; the time shown is exact. */
@@ -72,6 +72,7 @@ export function CheckoutPage() {
 
   const finish = (bookingId: string) => {
     void queryClient.invalidateQueries({ queryKey: ["bookings"] });
+    void queryClient.invalidateQueries({ queryKey: ["seatmap"] }); // the cached map still shows this hold
     navigate(`/bookings/${bookingId}?new=1`, { replace: true });
   };
 
@@ -96,7 +97,7 @@ export function CheckoutPage() {
       }
       try {
         await loadRazorpay();
-        const secondsLeft = Math.max(60, Math.floor((new Date(created.holdExpiresAt).getTime() - Date.now()) / 1000));
+        const secondsLeft = Math.max(60, Math.floor((new Date(created.holdExpiresAt).getTime() - serverNow()) / 1000));
         const checkout = new window.Razorpay!({
           key: created.keyId,
           order_id: created.gatewayOrderId,
@@ -124,7 +125,11 @@ export function CheckoutPage() {
 
   const release = useMutation({
     mutationFn: () => api(`/holds/${holdId}`, { method: "DELETE" }),
-    onSuccess: () => navigate(hold.data ? `/shows/${hold.data.scheduleId}` : "/", { replace: true }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["seatmap"] });
+      navigate(hold.data ? `/shows/${hold.data.scheduleId}` : "/", { replace: true });
+    },
+    onError: (err) => toast.error(errorMessage(err)),
   });
 
   const onMockPaid = (result: MockPaymentResult, dropCallback: boolean) => {

@@ -55,17 +55,20 @@ export async function cancelBooking(input: { bookingId: bigint; actorId: bigint;
     });
     await tx.ticket.updateMany({ where: { bookingId, voidedAt: null }, data: { voidedAt: new Date() } });
 
-    const payment = await tx.payment.findFirst({
+    const captured = await tx.payment.findMany({
       where: { bookingId, status: { in: ["CAPTURED", "PARTIALLY_REFUNDED"] }, gatewayPaymentId: { not: null } },
       orderBy: { id: "asc" },
+      include: { refunds: { select: { gatewayPaymentId: true } } },
     });
+    // On a confirmed booking, a payment with a refund is a duplicate that is already going back.
+    const payment = captured.find((p) => p.refunds.every((r) => r.gatewayPaymentId !== p.gatewayPaymentId));
     if (payment?.gatewayPaymentId && refundMinor > 0) {
       await requestRefund(tx, {
         paymentId: payment.id,
         bookingId,
         gatewayPaymentId: payment.gatewayPaymentId,
         amountMinor: refundMinor,
-        reason: admin ? `admin_cancellation: ${admin.reason}` : decision.reason,
+        reason: admin ? `admin_cancellation: ${admin.reason}`.slice(0, 255) : decision.reason,
         idempotencyKey: `cancel-${bookingId}`,
       });
     } else {

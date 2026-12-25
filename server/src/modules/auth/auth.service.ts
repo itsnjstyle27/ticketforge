@@ -7,7 +7,7 @@ import { issueRefreshToken, rotateRefreshToken, signAccessToken, verifyEmailToke
 
 type UserRow = { id: bigint; email: string; fullName: string; role: Role; emailVerifiedAt: Date | null };
 
-export function toPublicUser(u: UserRow): PublicUser {
+function toPublicUser(u: UserRow): PublicUser {
   return { id: u.id.toString(), email: u.email, fullName: u.fullName, role: u.role, emailVerified: u.emailVerifiedAt !== null };
 }
 

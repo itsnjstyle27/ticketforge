@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useSyncExternalSto
 import { api } from "./api";
 import { seatSocket } from "./socket";
 
-interface State {
+export interface State {
   /** dataUpdatedAt of the snapshot this state was built from. */
   source: number;
   status: string;
@@ -13,15 +13,19 @@ interface State {
 
 type Action =
   | { type: "snapshot"; source: number; status: string }
-  | { type: "resync"; status: string }
+  | { type: "resync"; status: string; before: ReadonlyMap<number, number> }
   | { type: "deltas"; updates: SeatUpdate[]; index: ReadonlyMap<string, number> };
 
-function reducer(state: State, action: Action): State {
+export function reducer(state: State, action: Action): State {
   switch (action.type) {
     case "snapshot":
       return { source: action.source, status: action.status, versions: new Map() };
-    case "resync":
-      return { ...state, status: action.status };
+    case "resync": {
+      // A delta that arrived while the request was in flight is newer than the response.
+      const chars = action.status.split("");
+      for (const [i, version] of state.versions) if (version !== action.before.get(i)) chars[i] = state.status[i]!;
+      return { ...state, status: chars.join("") };
+    }
     case "deltas": {
       const chars = state.status.split("");
       const versions = new Map(state.versions);
@@ -52,16 +56,19 @@ export function useLiveSeatStatus(scheduleId: string, snapshot: SeatMapResponse 
   const layout = snapshot?.layout;
   const index = useMemo(() => new Map(layout?.seats.map((s, i) => [s.seatId, i]) ?? []), [layout]);
   const onUpdatesRef = useRef(onUpdates);
+  const versionsRef = useRef(state.versions);
   useEffect(() => {
     onUpdatesRef.current = onUpdates;
+    versionsRef.current = state.versions;
   });
 
   const resync = useCallback(async () => {
+    const before = versionsRef.current;
     try {
       const fresh = await api<SeatStatusResponse>(`/schedules/${scheduleId}/seatmap/status`);
-      dispatch({ type: "resync", status: fresh.status });
+      dispatch({ type: "resync", status: fresh.status, before });
     } catch {
-      // The next delta, reconnect or poll tries again.
+      // The next gap or reconnect tries again.
     }
   }, [scheduleId]);
 

@@ -34,6 +34,11 @@ const queryClient = new QueryClient({
   },
 });
 
+// Cached bookings and tickets belong to one person: drop them when the account changes.
+useAuth.subscribe((state, previous) => {
+  if (previous.user && previous.user.id !== state.user?.id) queryClient.clear();
+});
+
 function RequireAuth({ role }: { role?: "ADMIN" }) {
   const { status, user } = useAuth();
   const location = useLocation();

@@ -84,7 +84,7 @@ export function SeatList({ layout, status, selected, mine, isClickable, onSeatCl
 }
 
 /** Chair-shaped swatch matching the canvas seats. */
-export function SeatSwatch({ color, outline = false }: { color: string; outline?: boolean }) {
+function SeatSwatch({ color, outline = false }: { color: string; outline?: boolean }) {
   return (
     <svg viewBox="0 0 14 14" className="size-3.5 shrink-0" aria-hidden>
       <rect x="1.4" y="0.5" width="11.2" height="4" rx="1.4" fill={color} stroke={outline ? "#3b4352" : "none"} />

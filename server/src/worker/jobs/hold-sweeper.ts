@@ -3,6 +3,19 @@ import { enqueue, seatsChanged } from "../../infra/outbox.js";
 
 const BATCH = 200;
 
+type ReleasedSeat = { seat_id: bigint; schedule_id: bigint; version: number };
+
+/** One seats.changed event per schedule. */
+function releasedEvents(released: ReleasedSeat[]) {
+  const bySchedule = new Map<bigint, ReleasedSeat[]>();
+  for (const seat of released) {
+    const list = bySchedule.get(seat.schedule_id);
+    if (list) list.push(seat);
+    else bySchedule.set(seat.schedule_id, [seat]);
+  }
+  return [...bySchedule].map(([scheduleId, seats]) => seatsChanged(scheduleId, seats, "A"));
+}
+
 /**
  * Expire holds past their TTL and return their seats.
  *
@@ -44,7 +57,7 @@ export async function sweepExpiredHolds(): Promise<{ holds: number; seats: numbe
          WHERE hold_id = ANY(${holdIds}::bigint[]) AND status = 'HELD'
          ORDER BY id
            FOR UPDATE SKIP LOCKED`;
-      const released = await tx.$queryRaw<Array<{ seat_id: bigint; schedule_id: bigint; version: number }>>`
+      const released = await tx.$queryRaw<ReleasedSeat[]>`
         UPDATE seat_inventory
            SET status = 'AVAILABLE', hold_id = NULL, held_until = NULL, version = version + 1, updated_at = now()
          WHERE id = ANY(${rows.map((r) => r.id)}::bigint[]) AND status = 'HELD' AND held_until <= now()
@@ -52,13 +65,7 @@ export async function sweepExpiredHolds(): Promise<{ holds: number; seats: numbe
       await tx.$executeRaw`
         UPDATE seat_hold SET status = 'EXPIRED', released_at = now() WHERE id = ANY(${holdIds}::bigint[])`;
 
-      const bySchedule = new Map<bigint, Array<{ seat_id: bigint; version: number }>>();
-      for (const r of released) {
-        const list = bySchedule.get(r.schedule_id) ?? [];
-        list.push(r);
-        bySchedule.set(r.schedule_id, list);
-      }
-      await enqueue(tx, ...[...bySchedule].map(([scheduleId, list]) => seatsChanged(scheduleId, list, "A")));
+      await enqueue(tx, ...releasedEvents(released));
       return { holds: expired.length, seats: released.length };
     });
     holds += batch.holds;
@@ -79,14 +86,12 @@ export async function sweepExpiredHolds(): Promise<{ holds: number; seats: numbe
        LIMIT 500
          FOR UPDATE OF si SKIP LOCKED`;
     if (rows.length === 0) return 0;
-    const released = await tx.$queryRaw<Array<{ seat_id: bigint; schedule_id: bigint; version: number }>>`
+    const released = await tx.$queryRaw<ReleasedSeat[]>`
       UPDATE seat_inventory
          SET status = 'AVAILABLE', hold_id = NULL, held_until = NULL, version = version + 1, updated_at = now()
        WHERE id = ANY(${rows.map((r) => r.id)}::bigint[]) AND status = 'HELD'
       RETURNING seat_id, schedule_id, version`;
-    const bySchedule = new Map<bigint, Array<{ seat_id: bigint; version: number }>>();
-    for (const r of released) bySchedule.set(r.schedule_id, [...(bySchedule.get(r.schedule_id) ?? []), r]);
-    await enqueue(tx, ...[...bySchedule].map(([scheduleId, list]) => seatsChanged(scheduleId, list, "A")));
+    await enqueue(tx, ...releasedEvents(released));
     return released.length;
   });
 

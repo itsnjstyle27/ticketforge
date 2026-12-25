@@ -8,6 +8,7 @@ import { gatewayFor } from "../../modules/payment/gateway.js";
 const GRACE_SECONDS = 90;
 /** How long an unpaid order keeps being polled for a late capture before it is written off. */
 const ABANDON_AFTER_HOURS = 2;
+const BATCH = 100;
 
 /**
  * The safety net beneath every other payment mechanism.
@@ -20,17 +21,12 @@ const ABANDON_AFTER_HOURS = 2;
  */
 export async function reconcilePayments(): Promise<{ checked: number; confirmed: number; failed: number; abandoned: number }> {
   const cutoff = new Date(Date.now() - GRACE_SECONDS * 1000);
-  const payments = await db.payment.findMany({
-    where: { status: "CREATED", createdAt: { lt: cutoff } },
-    orderBy: { id: "asc" },
-    take: 100,
-    select: { id: true, provider: true, gatewayOrderId: true, createdAt: true, booking: { select: { id: true, status: true, hold: { select: { status: true, expiresAt: true } } } } },
-  });
-
+  let checked = 0;
   let confirmed = 0;
   let failed = 0;
   let abandoned = 0;
-  for (const payment of payments) {
+  for await (const payment of openPayments(cutoff)) {
+    checked++;
     try {
       const gateway = await gatewayFor(payment.provider);
       const attempts = await gateway.fetchOrderPayments(payment.gatewayOrderId);
@@ -71,5 +67,21 @@ export async function reconcilePayments(): Promise<{ checked: number; confirmed:
   });
   failed += orderless.count;
 
-  return { checked: payments.length, confirmed, failed, abandoned };
+  return { checked, confirmed, failed, abandoned };
+}
+
+/** Every order still marked CREATED, a page at a time: unpaid ones stay CREATED for hours, so the oldest page alone would hide newer payments. */
+async function* openPayments(cutoff: Date) {
+  let after = 0n;
+  for (;;) {
+    const page = await db.payment.findMany({
+      where: { id: { gt: after }, status: "CREATED", createdAt: { lt: cutoff } },
+      orderBy: { id: "asc" },
+      take: BATCH,
+      select: { id: true, provider: true, gatewayOrderId: true, createdAt: true, booking: { select: { id: true, status: true, hold: { select: { status: true, expiresAt: true } } } } },
+    });
+    yield* page;
+    if (page.length < BATCH) return;
+    after = page[page.length - 1]!.id;
+  }
 }

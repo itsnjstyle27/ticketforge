@@ -90,7 +90,7 @@ export function Skeleton({ className = "", style }: { className?: string; style?
   return <div className={`skeleton ${className}`} style={style} aria-hidden />;
 }
 
-export function Modal({ open, onClose, title, children, wide = false }: { open: boolean; onClose: () => void; title: string; children: ReactNode; wide?: boolean }) {
+export function Modal({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -100,7 +100,7 @@ export function Modal({ open, onClose, title, children, wide = false }: { open: 
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex animate-[rise_0.2s_ease-out] items-end justify-center bg-black/70 p-4 backdrop-blur-sm sm:items-center" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label={title} className={`card w-full ${wide ? "max-w-2xl" : "max-w-md"} max-h-[90dvh] overflow-y-auto p-6 shadow-2xl shadow-black/50`}>
+      <div role="dialog" aria-modal="true" aria-label={title} className="card max-h-[90dvh] w-full max-w-md overflow-y-auto p-6 shadow-2xl shadow-black/50">
         <div className="mb-4 flex items-center justify-between gap-4">
           <h2 className="font-display text-xl font-semibold">{title}</h2>
           <button onClick={onClose} className="rounded-lg p-1 text-ink-400 hover:bg-ink-700 hover:text-ink-100" aria-label="Close">

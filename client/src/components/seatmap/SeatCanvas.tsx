@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatMinor } from "../../lib/format";
 import { PADDING, PITCH, buildIndex, fitScale, hitTest, rowLabels, sectionLabels } from "./geometry";
 
-export const SEAT_COLORS = {
+const SEAT_COLORS = {
   held: "#3b4352",
   sold: "#232833",
   blocked: "#1a1e27",

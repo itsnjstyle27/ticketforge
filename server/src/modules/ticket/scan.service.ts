@@ -1,5 +1,5 @@
 import type { ScanResult } from "@ticketforge/shared";
-import { db } from "../../infra/db.js";
+import { db, transaction } from "../../infra/db.js";
 import { logger } from "../../infra/logger.js";
 import { audit } from "../admin/audit.js";
 import { verifyQrPayload } from "./qr.js";
@@ -26,7 +26,7 @@ export async function scanTicket(payload: string, gate: { actorId: bigint; ip?: 
     where: { qrPayload: payload },
     include: {
       booking: {
-        select: { reference: true, status: true, user: { select: { fullName: true } }, schedule: { select: { startsAt: true, endsAt: true, event: { select: { title: true } } } } },
+        select: { reference: true, status: true, user: { select: { fullName: true } }, schedule: { select: { event: { select: { title: true } } } } },
       },
     },
   });
@@ -39,13 +39,14 @@ export async function scanTicket(payload: string, gate: { actorId: bigint; ip?: 
   if (ticket.booking.status !== "CONFIRMED") return { valid: false, reason: `Booking is ${ticket.booking.status.toLowerCase()}`, severity: "warning" };
   if (ticket.scannedAt) return { valid: false, reason: `Already used at ${ticket.scannedAt.toISOString()}`, severity: "warning" };
 
-  const affected = await db.$executeRaw`
-    UPDATE ticket SET scanned_at = now() WHERE id = ${ticket.id} AND scanned_at IS NULL AND voided_at IS NULL`;
-  if (affected === 0) return { valid: false, reason: "Already used", severity: "warning" };
-
-  await db.$transaction(async (tx) => {
+  const admitted = await transaction(async (tx) => {
+    const affected = await tx.$executeRaw`
+      UPDATE ticket SET scanned_at = now() WHERE id = ${ticket.id} AND scanned_at IS NULL AND voided_at IS NULL`;
+    if (affected === 0) return false;
     await audit(tx, { actorId: gate.actorId, action: "TICKET_SCAN", entityType: "ticket", entityId: ticket.id.toString(), after: { seat: ticket.seatLabel }, ipAddress: gate.ip });
+    return true;
   });
+  if (!admitted) return { valid: false, reason: "Already used", severity: "warning" };
   return {
     valid: true,
     seatLabel: ticket.seatLabel,

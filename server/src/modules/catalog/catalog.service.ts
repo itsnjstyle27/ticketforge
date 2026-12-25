@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { type EventListItem, type ListEventsQuery, type Page, type ScheduleDetail, availabilityBucket } from "@ticketforge/shared";
+import { type EventListItem, type ListEventsQuery, type Page, type ScheduleDetail, availabilityBucket, idSchema } from "@ticketforge/shared";
 import { NotFoundError } from "../../errors.js";
 import { type Prisma, db } from "../../infra/db.js";
 import { kv } from "../../infra/kv.js";
@@ -13,8 +13,8 @@ function encodeCursor(startsAt: Date, id: bigint) {
 
 function decodeCursor(cursor: string): { startsAt: Date; id: bigint } | null {
   const [ms, id] = Buffer.from(cursor, "base64url").toString("utf8").split(".");
-  if (!ms || !id || !/^\d+$/.test(ms) || !/^\d+$/.test(id)) return null;
-  return { startsAt: new Date(Number(ms)), id: BigInt(id) };
+  if (!ms || !/^\d{1,15}$/.test(ms) || !idSchema.safeParse(id).success) return null;
+  return { startsAt: new Date(Number(ms)), id: BigInt(id!) };
 }
 
 /**
@@ -28,11 +28,12 @@ export async function listEvents(query: ListEventsQuery): Promise<Page<EventList
   if (cached) return JSON.parse(cached) as Page<EventListItem>;
 
   const now = new Date();
-  const from = query.from ? new Date(`${query.from}T00:00:00Z`) : now;
+  // Dates are days in India, like every time the site shows.
+  const from = query.from ? new Date(`${query.from}T00:00:00+05:30`) : now;
   const cursor = query.cursor ? decodeCursor(query.cursor) : null;
   const where: Prisma.EventScheduleWhereInput = {
     status: "ON_SALE",
-    startsAt: { gte: from > now ? from : now, ...(query.to ? { lte: new Date(`${query.to}T23:59:59Z`) } : {}) },
+    startsAt: { gte: from > now ? from : now, ...(query.to ? { lte: new Date(`${query.to}T23:59:59+05:30`) } : {}) },
     ...(query.city ? { venue: { city: { equals: query.city, mode: "insensitive" } } } : {}),
     event: {
       ...(query.category ? { category: query.category } : {}),

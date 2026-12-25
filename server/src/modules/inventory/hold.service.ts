@@ -50,7 +50,7 @@ async function setLockTimeout(tx: Tx) {
   await tx.$queryRaw`SELECT set_config('lock_timeout', ${LOCK_TIMEOUT}, true)`;
 }
 
-export async function assertBookable(scheduleId: bigint): Promise<void> {
+async function assertBookable(scheduleId: bigint): Promise<void> {
   const s = await db.eventSchedule.findUnique({ where: { id: scheduleId }, select: { status: true, salesOpenAt: true, startsAt: true } });
   if (!s || s.status === "DRAFT") throw new NotFoundError("Event");
   const now = new Date();

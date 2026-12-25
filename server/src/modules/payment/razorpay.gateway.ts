@@ -1,4 +1,4 @@
-import { PaymentRequiredError } from "../../errors.js";
+import { PaymentRequiredError, ServiceUnavailableError } from "../../errors.js";
 import { logger } from "../../infra/logger.js";
 import type { GatewayPayment, GatewayRefund, PaymentGateway } from "./gateway.js";
 import { verifyCheckoutSignature, verifyWebhookSignature } from "./signatures.js";
@@ -48,6 +48,11 @@ export class RazorpayGateway implements PaymentGateway {
     const text = await response.text();
     if (!response.ok) {
       logger.error({ status: response.status, path, body: text.slice(0, 500) }, "Razorpay request failed");
+      // An outage, throttling or a bad API key says nothing about the payment. As a 4xx it would be
+      // recorded as the final outcome and a webhook would never be redelivered.
+      if (response.status >= 500 || response.status === 429 || response.status === 401) {
+        throw new ServiceUnavailableError("The payment provider is unavailable right now. Please try again.");
+      }
       throw new PaymentRequiredError("The payment provider rejected the request", { status: response.status });
     }
     return JSON.parse(text) as T;
@@ -81,7 +86,15 @@ export class RazorpayGateway implements PaymentGateway {
   }
 
   async capturePayment(paymentId: string, amountMinor: number, currency: string) {
-    return this.map(await this.call<RazorpayPayment>("POST", `/payments/${encodeURIComponent(paymentId)}/capture`, { amount: amountMinor, currency }));
+    try {
+      return this.map(await this.call<RazorpayPayment>("POST", `/payments/${encodeURIComponent(paymentId)}/capture`, { amount: amountMinor, currency }));
+    } catch (err) {
+      // The browser callback and the webhook may capture at the same moment. The slower one is
+      // refused, but the payment is captured all the same.
+      const payment = await this.fetchPayment(paymentId);
+      if (payment.status === "captured") return payment;
+      throw err;
+    }
   }
 
   async refund(input: { paymentId: string; amountMinor: number; idempotencyKey: string; reason: string }): Promise<GatewayRefund> {

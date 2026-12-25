@@ -73,7 +73,6 @@ export function sqlState(error: unknown): string | null {
 }
 
 export const isUniqueViolation = (error: unknown) => sqlState(error) === "23505";
-export const isCheckViolation = (error: unknown) => sqlState(error) === "23514";
 export const isSerializationFailure = (error: unknown) => sqlState(error) === "40001";
 export const isDeadlock = (error: unknown) => sqlState(error) === "40P01";
 /** lock_timeout (55P03) or statement_timeout (57014). */
