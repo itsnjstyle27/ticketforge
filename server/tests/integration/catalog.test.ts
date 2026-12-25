@@ -85,6 +85,25 @@ describe("catalog and the seat map read path", () => {
     expect(gwalior.items).toHaveLength(3);
   });
 
+  it("filters by day in Indian time", async () => {
+    const { scheduleId } = await seedSchedule({ startsInDays: 5 });
+    // 00:30 in India on 15 January is still 14 January in UTC.
+    await db.eventSchedule.update({ where: { id: scheduleId }, data: { startsAt: new Date("2099-01-15T00:30:00+05:30"), endsAt: new Date("2099-01-15T03:30:00+05:30") } });
+    const found = async (query: string) => (await app.inject({ method: "GET", url: `/api/v1/events?${query}` })).json().items.length;
+    expect(await found("from=2099-01-15")).toBe(1);
+    expect(await found("from=2099-01-16")).toBe(0);
+    expect(await found("to=2099-01-14")).toBe(0);
+    expect(await found("to=2099-01-15")).toBe(1);
+  });
+
+  it("answers ids and cursors beyond BIGINT with a client error or an ordinary page, never a 500", async () => {
+    const big = "9999999999999999999";
+    const headers = await bearer(await createUser());
+    const status = async (url: string) => (await app.inject({ method: "GET", url: `/api/v1${url}`, headers })).statusCode;
+    for (const url of [`/schedules/${big}`, `/schedules/${big}/seatmap`, `/bookings/${big}`, `/holds/${big}`, "/holds/abc"]) expect(await status(url)).toBe(400);
+    for (const cursor of [`${big}9.1`, `1.${big}`]) expect(await status(`/events?cursor=${Buffer.from(cursor).toString("base64url")}`)).toBe(200);
+  });
+
   it("serves the layout and a packed status string, marking the caller's own hold", async () => {
     const { scheduleId, seatIds } = await seedSchedule({ rows: 2, seatsPerRow: 10 });
     const user = await createUser();

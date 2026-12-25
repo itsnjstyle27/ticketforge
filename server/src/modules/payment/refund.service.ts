@@ -29,7 +29,9 @@ export async function requestRefund(
 /** Worker side: execute one refund. Idempotent end to end (row status + gateway idempotency key). */
 export async function executeRefund(refundId: bigint): Promise<"processed" | "pending" | "skipped"> {
   const refund = await db.refund.findUnique({ where: { id: refundId }, include: { payment: { select: { provider: true } } } });
-  if (!refund || refund.status !== "PENDING" || refund.gatewayRefundId) return "skipped";
+  // A stored gatewayRefundId is no reason to stop: the worker may have died before recording the
+  // result, and the gateway returns the refund it already made for this key.
+  if (!refund || refund.status !== "PENDING") return "skipped";
   const gateway = await gatewayFor(refund.payment.provider);
   const result = await gateway.refund({
     paymentId: refund.gatewayPaymentId,
@@ -50,15 +52,18 @@ export async function executeRefund(refundId: bigint): Promise<"processed" | "pe
 /** Record a settled refund and roll its effects up to the payment and the booking. */
 export async function markRefundProcessed(refundId: bigint): Promise<void> {
   await transaction(async (tx) => {
-    const [refund] = await tx.$queryRaw<Array<{ id: bigint; payment_id: bigint; booking_id: bigint; status: string }>>`
-      SELECT id, payment_id, booking_id, status::text AS status FROM refund WHERE id = ${refundId} FOR UPDATE`;
+    const [refund] = await tx.$queryRaw<Array<{ id: bigint; payment_id: bigint; booking_id: bigint; gateway_payment_id: string; status: string }>>`
+      SELECT id, payment_id, booking_id, gateway_payment_id, status::text AS status FROM refund WHERE id = ${refundId} FOR UPDATE`;
     if (!refund || refund.status === "PROCESSED") return;
     await tx.refund.update({ where: { id: refundId }, data: { status: "PROCESSED", processedAt: new Date() } });
 
-    const payment = await tx.payment.findUniqueOrThrow({ where: { id: refund.payment_id }, select: { amountMinor: true } });
-    const refunded = await tx.refund.aggregate({ where: { paymentId: refund.payment_id, status: "PROCESSED" }, _sum: { amountMinor: true } });
-    const total = refunded._sum.amountMinor ?? 0;
-    await tx.payment.update({ where: { id: refund.payment_id }, data: { status: total >= payment.amountMinor ? "REFUNDED" : "PARTIALLY_REFUNDED" } });
+    // A second capture on the same order is refunded too, but it is not the payment this row records.
+    const payment = await tx.payment.findUniqueOrThrow({ where: { id: refund.payment_id }, select: { amountMinor: true, gatewayPaymentId: true } });
+    if (payment.gatewayPaymentId === refund.gateway_payment_id) {
+      const refunded = await tx.refund.aggregate({ where: { gatewayPaymentId: refund.gateway_payment_id, status: "PROCESSED" }, _sum: { amountMinor: true } });
+      const total = refunded._sum.amountMinor ?? 0;
+      await tx.payment.update({ where: { id: refund.payment_id }, data: { status: total >= payment.amountMinor ? "REFUNDED" : "PARTIALLY_REFUNDED" } });
+    }
 
     // CANCELLED -> REFUNDED once nothing is still pending for the booking. (Orphan refunds belong to
     // FAILED bookings, which are terminal and stay FAILED.)

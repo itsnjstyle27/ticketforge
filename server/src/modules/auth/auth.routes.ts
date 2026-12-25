@@ -62,7 +62,8 @@ export async function authRoutes(app: FastifyInstance) {
       setRefreshCookie(reply, refreshToken);
       return session;
     } catch (err) {
-      clearSessionCookies(reply);
+      // Only a refused token ends the session; a database hiccup must not sign the user out.
+      if (err instanceof UnauthorizedError) clearSessionCookies(reply);
       throw err;
     }
   });

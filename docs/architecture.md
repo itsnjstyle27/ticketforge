@@ -139,6 +139,7 @@ Three independent paths converge on one idempotent `confirmBooking`:
 | Already confirmed by this payment | replay (the second caller of the dual path) |
 | Already confirmed by a different payment (two tabs) | refund the duplicate |
 | Booking failed or cancelled already | refund (never resurrect it: its seats may be someone else's) |
+| Already refunded at the gateway | fail the booking, release the seats |
 | Captured amount or currency differs | refund, fail the booking, release the seats |
 | Some seats no longer held by this hold | refund, fail the booking, release what is left |
 | Otherwise | HELD -> SOLD paired with booking items, tickets issued, outbox events |
@@ -157,12 +158,14 @@ The failure matrix:
 | Hold expired during payment | sweeper (booking FAILED) + confirmation | auto-refund |
 | Duplicate webhook | `webhook_event` unique id + idempotent confirm | acknowledged, no change |
 | Two payments for one booking | confirmation | the second is refunded |
-| Gateway down at checkout | error to the user | no order; the hold expires normally |
+| Gateway down at checkout | 503 to the user | no order; Pay can be pressed again until the hold expires |
+| Gateway down during a webhook | 5xx to the gateway | it delivers the event again |
+| Worker dies after a refund, before recording it | outbox retry | the gateway returns the refund it already made |
 | Redis down | nothing | confirmation never touches Redis |
 
 ## Idempotency
 
-`Idempotency-Key` on every endpoint that creates something or moves money. The key is claimed with `INSERT ... ON CONFLICT DO NOTHING`, so the unique constraint arbitrates concurrent claims. States: absent (proceed), IN_PROGRESS (409 + Retry-After), COMPLETED (replay the stored response with `Idempotent-Replay: true`). The same key with a different body is refused. A 5xx releases the key (the outcome is unknown); a 4xx is stored (a taken seat will be taken again). IN_PROGRESS carries a 60-second lease, so a key whose owner crashed is taken over instead of returning 409 for a day.
+`Idempotency-Key` on every endpoint that creates something or moves money. The key is claimed with `INSERT ... ON CONFLICT DO NOTHING`, so the unique constraint arbitrates concurrent claims. States: absent (proceed), IN_PROGRESS (409 + Retry-After), COMPLETED (replay the stored response with `Idempotent-Replay: true`). The same key with a different body is refused. A 5xx releases the key (the outcome is unknown), and so does a 409 `BUSY` or `CONFLICT_RETRY`, which asks the client to try again; any other 4xx is stored (a taken seat will be taken again). IN_PROGRESS carries a 60-second lease, so a key whose owner crashed is taken over instead of returning 409 for a day.
 
 ## Identity
 

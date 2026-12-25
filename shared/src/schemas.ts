@@ -6,7 +6,8 @@ import { z } from "zod";
  *
  * Ids travel as decimal strings. They are BIGINT in PostgreSQL and JSON has no 64-bit integer.
  */
-export const idSchema = z.string().regex(/^[1-9]\d{0,18}$/, "Invalid id");
+const MAX_BIGINT = 9_223_372_036_854_775_807n;
+export const idSchema = z.string().refine((id) => /^[1-9]\d{0,18}$/.test(id) && BigInt(id) <= MAX_BIGINT, "Invalid id");
 
 const trimmed = (min: number, max: number) => z.string().trim().min(min).max(max);
 
@@ -86,7 +87,8 @@ export const createVenueSchema = z.object({
   sections: z
     .array(
       z.object({
-        name: trimmed(1, 100),
+        // Seat labels ("Floor A B12") add up to five characters to the name and are stored in 40.
+        name: trimmed(1, 35),
         rows: z.number().int().min(1).max(40),
         seatsPerRow: z.number().int().min(1).max(60),
         /** Rows (1-based from the front) whose seats are wheelchair accessible. */

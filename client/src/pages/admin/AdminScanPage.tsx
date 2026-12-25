@@ -39,12 +39,14 @@ export function AdminScanPage() {
   useEffect(() => {
     if (!camera || !window.BarcodeDetector) return;
     const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
+    let stopped = false;
     let stream: MediaStream | null = null;
     let timer: ReturnType<typeof setInterval> | null = null;
     void navigator.mediaDevices
       .getUserMedia({ video: { facingMode: "environment" } })
       .then((s) => {
         stream = s;
+        if (stopped) return s.getTracks().forEach((t) => t.stop()); // closed while the permission prompt was open
         if (videoRef.current) {
           videoRef.current.srcObject = s;
           void videoRef.current.play();
@@ -64,6 +66,7 @@ export function AdminScanPage() {
         setCamera(false);
       });
     return () => {
+      stopped = true;
       if (timer) clearInterval(timer);
       stream?.getTracks().forEach((t) => t.stop());
     };

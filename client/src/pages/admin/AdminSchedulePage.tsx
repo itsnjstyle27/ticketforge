@@ -145,7 +145,7 @@ export function AdminSchedulePage() {
               selected={NONE}
               mine={NONE}
               marked={marked}
-              isClickable={(i) => status[i] === "A" || status[i] === "B"}
+              isClickable={(i) => status[i] === "A" || status[i] === "B" || marked.has(layout.seats[i]!.seatId)}
               onSeatClick={(i) => {
                 const id = layout.seats[i]!.seatId;
                 setMarked((prev) => {

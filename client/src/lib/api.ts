@@ -54,7 +54,8 @@ export function refreshSession(): Promise<boolean> {
     const run = async () => {
       const res = await fetch("/api/v1/auth/refresh", { method: "POST", credentials: "same-origin" });
       if (!res.ok) {
-        applySession(null);
+        // Only a refused session signs the user out. After a server error the next call tries again.
+        if (res.status === 401) applySession(null);
         return false;
       }
       applySession((await res.json()) as AuthResponse);
@@ -98,12 +99,16 @@ export async function api<T>(path: string, options: RequestOptions = {}, retried
   }
   if (res.status === 204) return undefined as T;
   const text = await res.text();
-  const body = text ? (JSON.parse(text) as unknown) : undefined;
   if (!res.ok) {
-    const error = (body as ApiErrorBody | undefined)?.error;
-    throw new ApiError(res.status, error?.code ?? "HTTP_ERROR", error?.message ?? res.statusText, error?.details, error?.requestId);
+    let error: ApiErrorBody["error"] | undefined;
+    try {
+      error = (JSON.parse(text) as ApiErrorBody).error;
+    } catch {
+      // Not from our API: a proxy's HTML error page, or an empty body.
+    }
+    throw new ApiError(res.status, error?.code ?? "HTTP_ERROR", error?.message ?? "The server is not responding. Please try again.", error?.details, error?.requestId);
   }
-  return body as T;
+  return (text ? JSON.parse(text) : undefined) as T;
 }
 
 export const newIdempotencyKey = () => crypto.randomUUID();

@@ -1,7 +1,7 @@
 import type { HoldView, ScheduleDetail, SeatMapResponse, SeatUpdate } from "@ticketforge/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, CalendarDays, Clock, Flame, LayoutGrid, List, MapPin, Minus, Plus, Radio, Ticket, Wand2, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { Poster } from "../components/Poster";
 import { SeatCanvas } from "../components/seatmap/SeatCanvas";
@@ -20,8 +20,13 @@ const MAX_SEATS = 8;
 
 type HoldRequest = { kind: "seats"; seatIds: string[] } | { kind: "best"; quantity: number };
 
+/** Keyed by show, so that switching to another date starts with nothing selected. */
 export function SchedulePage() {
   const { scheduleId = "" } = useParams();
+  return <Show key={scheduleId} scheduleId={scheduleId} />;
+}
+
+function Show({ scheduleId }: { scheduleId: string }) {
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
@@ -49,23 +54,23 @@ export function SchedulePage() {
   });
 
   const layout = seatmap.data?.layout;
-  const myHold = seatmap.data?.myHold ?? null;
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [view, setView] = useState<"map" | "list">("map");
   const [quantity, setQuantity] = useState(2);
   // Hovering a ticket type previews its section on the map; clicking pins it.
   const [hoverSection, setHoverSection] = useState<number | null>(null);
   const [pinnedSection, setPinnedSection] = useState<number | null>(null);
+  const salesRemaining = useRemaining(detail.data?.salesOpenAt, 500);
+  const salesOpen = salesRemaining !== null && salesRemaining <= 0;
+  const holdRemaining = useRemaining(seatmap.data?.myHold?.expiresAt);
+  // A hold that ran out while the page was open is over: the map is free to pick from again.
+  const myHold = holdRemaining !== null && holdRemaining > 0 ? (seatmap.data?.myHold ?? null) : null;
   const mine = useMemo(() => new Set(myHold?.seats.map((s) => s.seatId) ?? []), [myHold]);
 
   // A seat someone else grabs while it sits in your selection leaves the selection, with a note.
   // Handled where the change arrives (the socket callback), not by an effect watching state.
-  const selectedRef = useRef(selected);
-  useEffect(() => {
-    selectedRef.current = selected;
-  }, [selected]);
   const onSeatUpdates = (updates: SeatUpdate[]) => {
-    const taken = updates.filter(([id, state]) => state !== "A" && selectedRef.current.has(id)).map(([id]) => id);
+    const taken = updates.filter(([id, state]) => state !== "A" && selected.has(id)).map(([id]) => id);
     if (taken.length === 0) return;
     setSelected((prev) => new Set([...prev].filter((id) => !taken.includes(id))));
     const labels = taken.map((id) => layout?.seats.find((s) => s.seatId === id)?.label).filter(Boolean);
@@ -73,10 +78,8 @@ export function SchedulePage() {
   };
   const { status, index, live, resync } = useLiveSeatStatus(scheduleId, seatmap.data, seatmap.dataUpdatedAt, onSeatUpdates);
   const freeCounts = useMemo(() => (layout ? freeBySection(layout, status) : []), [layout, status]);
-
-  const salesRemaining = useRemaining(detail.data?.salesOpenAt, 500);
-  const holdRemaining = useRemaining(myHold?.expiresAt);
-  const salesOpen = salesRemaining !== null && salesRemaining <= 0;
+  // The part of the selection that can still be held: a resync may show a seat taken.
+  const picked = useMemo(() => new Set([...selected].filter((id) => status[index.get(id) ?? -1] === "A")), [selected, status, index]);
 
   const isClickable = useCallback(
     (i: number) => salesOpen && !myHold && status[i] === "A" && !mine.has(layout?.seats[i]?.seatId ?? ""),
@@ -87,17 +90,14 @@ export function SchedulePage() {
     (i: number) => {
       const id = layout?.seats[i]?.seatId;
       if (!id) return;
+      if (!picked.has(id) && picked.size >= MAX_SEATS) return toast.info(`You can pick up to ${MAX_SEATS} seats at a time.`);
       setSelected((prev) => {
         const next = new Set(prev);
-        if (next.has(id)) next.delete(id);
-        else if (next.size >= MAX_SEATS) {
-          toast.info(`You can pick up to ${MAX_SEATS} seats at a time.`);
-          return prev;
-        } else next.add(id);
+        if (!next.delete(id)) next.add(id);
         return next;
       });
     },
-    [layout],
+    [layout, picked],
   );
 
   const goToLogin = () => navigate("/login", { state: { from: location.pathname } });
@@ -123,6 +123,8 @@ export function SchedulePage() {
         void resync();
         return;
       }
+      // The reply may be lost although the hold was made, or made in another tab: show it if so.
+      if (!(error instanceof ApiError) || error.code === "HOLD_LIMIT") void queryClient.invalidateQueries({ queryKey: ["seatmap", scheduleId] });
       toast.error(errorMessage(error));
     },
   });
@@ -141,7 +143,7 @@ export function SchedulePage() {
 
   const show = detail.data;
   const category = categoryOf(show.event.category);
-  const selectedSeats = layout ? [...selected].filter((id) => status[index.get(id) ?? -1] === "A").map((id) => layout.seats[index.get(id)!]!) : [];
+  const selectedSeats = layout ? [...picked].map((id) => layout.seats[index.get(id)!]!) : [];
   const total = selectedSeats.reduce((sum, s) => sum + (layout?.sections[s.sectionIdx]?.priceMinor ?? 0), 0);
   const freeCount = freeCounts.reduce((a, b) => a + b, 0);
   const prices = show.ticketTypes.map((t) => t.priceMinor);
@@ -211,7 +213,7 @@ export function SchedulePage() {
       </header>
 
       {!salesOpen && salesRemaining !== null && <SalesCountdown remaining={salesRemaining} opensAt={show.salesOpenAt} />}
-      {myHold && holdRemaining !== null && holdRemaining > 0 && (
+      {myHold && holdRemaining !== null && (
         <Notice
           tone="success"
           title={`You're holding ${myHold.seats.length} seat${myHold.seats.length === 1 ? "" : "s"}, ${formatDuration(holdRemaining)} left`}
@@ -285,9 +287,9 @@ export function SchedulePage() {
                 })}
               </div>
               {view === "map" ? (
-                <SeatCanvas layout={layout} status={status} selected={selected} mine={mine} focusSection={focusSection} isClickable={isClickable} onSeatClick={toggleSeat} />
+                <SeatCanvas layout={layout} status={status} selected={picked} mine={mine} focusSection={focusSection} isClickable={isClickable} onSeatClick={toggleSeat} />
               ) : (
-                <SeatList layout={layout} status={status} selected={selected} mine={mine} isClickable={isClickable} onSeatClick={toggleSeat} />
+                <SeatList layout={layout} status={status} selected={picked} mine={mine} isClickable={isClickable} onSeatClick={toggleSeat} />
               )}
               <SeatLegend />
             </div>
@@ -346,8 +348,8 @@ export function SchedulePage() {
                 <span className="text-sm text-ink-300">Total</span>
                 <span className="font-display text-2xl font-semibold tabular-nums">{formatMinor(total)}</span>
               </div>
-              <Button className="w-full py-3" disabled={selected.size === 0 || !salesOpen || Boolean(myHold)} busy={hold.isPending && hold.variables?.kind === "seats"} onClick={submitSelection}>
-                {user ? (selected.size > 0 ? `Hold ${selected.size} seat${selected.size === 1 ? "" : "s"}` : "Hold seats") : "Sign in to book"}
+              <Button className="w-full py-3" disabled={picked.size === 0 || !salesOpen || Boolean(myHold)} busy={hold.isPending && hold.variables?.kind === "seats"} onClick={submitSelection}>
+                {user ? (picked.size > 0 ? `Hold ${picked.size} seat${picked.size === 1 ? "" : "s"}` : "Hold seats") : "Sign in to book"}
               </Button>
             </div>
           </div>
@@ -390,12 +392,12 @@ export function SchedulePage() {
         </aside>
       </div>
 
-      {selected.size > 0 && (
+      {picked.size > 0 && (
         <div className="fixed inset-x-0 bottom-0 z-30 border-t border-ink-700 bg-ink-900/95 p-3 backdrop-blur lg:hidden">
           <div className="mx-auto flex max-w-6xl items-center gap-3">
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold">
-                {selected.size} seat{selected.size === 1 ? "" : "s"}, <span className="tabular-nums">{formatMinor(total)}</span>
+                {picked.size} seat{picked.size === 1 ? "" : "s"}, <span className="tabular-nums">{formatMinor(total)}</span>
               </p>
               <p className="truncate text-xs text-ink-400">{selectedSeats.map((s) => s.label).join(", ")}</p>
             </div>

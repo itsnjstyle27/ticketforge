@@ -12,7 +12,7 @@ Errors always look like:
 
 Status codes mean something: **409** the request was fine but the world disagrees (seat taken, limit reached, in progress), **410** the reservation existed and expired, **402** a payment outcome, **404** for both "does not exist" and "not yours" (never 403 for other people's resources), **429** rate limited with `Retry-After`.
 
-Endpoints marked **idem** require an `Idempotency-Key` header (16-120 characters, e.g. a UUID). Retrying with the same key and body replays the first response with `Idempotent-Replay: true`; the same key with a different body is refused.
+Endpoints marked **idem** require an `Idempotency-Key` header (16-120 characters, e.g. a UUID). Retrying with the same key and body replays the first response with `Idempotent-Replay: true`; the same key with a different body is refused. A 5xx, `BUSY` or `CONFLICT_RETRY` response is not stored, so the same key can be tried again.
 
 ## Auth
 
@@ -36,7 +36,7 @@ Access tokens go in `Authorization: Bearer <token>` (15 minutes). Holds and chec
 | GET | `/events/cities` | Cities with shows on sale. |
 | GET | `/schedules/:id` | Show detail, ticket types, other dates, `serverTime`. |
 | GET | `/schedules/:id/seatmap` | `{ layout, status, myHold, serverTime }`. `status` is one character per seat in layout order: `A` available, `H` held, `S` sold, `B` blocked. |
-| GET | `/schedules/:id/seatmap/status` | Status string only: the re-sync snapshot and polling fallback. |
+| GET | `/schedules/:id/seatmap/status` | Status string only: the re-sync snapshot after a reconnect. |
 
 ## Holds
 

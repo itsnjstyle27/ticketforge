@@ -1,7 +1,7 @@
 import { EVENT_CATEGORIES, type VenueView } from "@ticketforge/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { Button, Notice } from "../../components/ui";
 import { api, errorMessage } from "../../lib/api";
@@ -39,6 +39,8 @@ export function AdminCreatePage() {
   const [pricing, setPricing] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // What a failed attempt already created, so that trying again does not create it twice.
+  const savedEvent = useRef<{ input: typeof event; id: string } | null>(null);
 
   const createDraft = async () => {
     setBusy(true);
@@ -48,14 +50,18 @@ export function AdminCreatePage() {
       if (venueId === "new") {
         const created = await api<{ id: string }>("/admin/venues", { method: "POST", body: { ...venue, sections: sections.map((s) => ({ ...s, accessibleRows: [] })) } });
         chosenVenue = created.id;
-        void queryClient.invalidateQueries({ queryKey: ["admin", "venues"] });
+        await queryClient.invalidateQueries({ queryKey: ["admin", "venues"] });
+        setVenueId(created.id);
       }
-      const createdEvent = await api<{ id: string }>("/admin/events", { method: "POST", body: event });
+      if (savedEvent.current?.input !== event) {
+        const created = await api<{ id: string }>("/admin/events", { method: "POST", body: event });
+        savedEvent.current = { input: event, id: created.id };
+      }
       const start = new Date(startsAt);
       const { scheduleId } = await api<{ scheduleId: string }>("/admin/schedules", {
         method: "POST",
         body: {
-          eventId: createdEvent.id,
+          eventId: savedEvent.current.id,
           venueId: chosenVenue,
           startsAt: start.toISOString(),
           endsAt: new Date(start.getTime() + duration * 3_600_000).toISOString(),

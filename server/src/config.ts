@@ -130,5 +130,3 @@ export const config = {
   email: { provider: env.EMAIL_PROVIDER, smtpUrl: env.SMTP_URL, from: env.MAIL_FROM },
   logLevel: env.LOG_LEVEL,
 } as const;
-
-export type Config = typeof config;

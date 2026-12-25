@@ -36,6 +36,7 @@ describe("admin surface and ticket scanning", () => {
     const payload = tickets[0]!.qrPayload;
 
     expect((await scan(admin, payload)).json()).toMatchObject({ valid: true, seatLabel: "Main A1" });
+    expect(await db.auditLog.count({ where: { action: "TICKET_SCAN" } })).toBe(1);
     expect((await scan(admin, payload)).json()).toMatchObject({ valid: false, severity: "warning" });
 
     const forged = signQrPayload({ bookingId: 1n, itemId: 1n, scheduleId: 1n }).replace(/\.[^.]+$/, ".AAAAAAAAAAAAAAAAAAAAAA");
@@ -121,6 +122,13 @@ describe("admin surface and ticket scanning", () => {
     const ops = (await api(admin, "GET", "/admin/ops")).json();
     expect(ops.cache.backend).toBe("memory");
     expect(ops.outbox.pending).toBeGreaterThan(0);
+  });
+
+  it("accepts the longest section name and refuses one its seat labels cannot hold", async () => {
+    const admin = await createUser({ role: "ADMIN" });
+    const create = (name: string) => api(admin, "POST", "/admin/venues", { name: "Long Hall", city: "Pune", address: "MG Road", sections: [{ name, rows: 40, seatsPerRow: 60 }] });
+    expect((await create("x".repeat(35))).statusCode).toBeLessThan(300);
+    expect((await create("x".repeat(36))).statusCode).toBe(400);
   });
 
   it("creates a venue, an event and a schedule, then publishes it", async () => {

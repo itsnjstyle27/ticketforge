@@ -111,10 +111,6 @@
   .skeleton {
     @apply animate-shimmer rounded-lg bg-[linear-gradient(90deg,var(--color-ink-800)_25%,var(--color-ink-700)_50%,var(--color-ink-800)_75%)] bg-[length:200%_100%];
   }
-  .ticket-edge {
-    mask-image: radial-gradient(circle at 0 50%, transparent 10px, black 10.5px), radial-gradient(circle at 100% 50%, transparent 10px, black 10.5px);
-    mask-composite: intersect;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

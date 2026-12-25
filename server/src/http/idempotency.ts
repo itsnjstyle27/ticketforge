@@ -86,10 +86,13 @@ export async function idempotency(request: FastifyRequest, reply: FastifyReply) 
   throw new ConflictError("A request with this Idempotency-Key is already in progress", undefined, "IDEMPOTENCY_IN_PROGRESS");
 }
 
+const RETRYABLE_CODES = new Set(["BUSY", "CONFLICT_RETRY"]);
+
 /**
  * Persist the outcome. A 5xx releases the key instead: the outcome is unknown, and replaying a
- * stored 500 forever would mean the client can never succeed. A 4xx is stored, because a 409 for a
- * taken seat will be a 409 again and replaying it is honest.
+ * stored 500 forever would mean the client can never succeed. So does a 409 that asks the client to
+ * try again. Any other 4xx is stored, because a 409 for a taken seat will be a 409 again and
+ * replaying it is honest.
  */
 export function registerIdempotencyHook(app: FastifyInstance) {
   app.addHook("onSend", async (request, reply, payload) => {
@@ -97,10 +100,10 @@ export function registerIdempotencyHook(app: FastifyInstance) {
     if (id === undefined) return payload;
     request.idempotencyKeyId = undefined;
     try {
-      if (reply.statusCode >= 500) {
+      const body = typeof payload === "string" && payload.length > 0 ? JSON.parse(payload) : null;
+      if (reply.statusCode >= 500 || RETRYABLE_CODES.has(body?.error?.code)) {
         await db.idempotencyKey.delete({ where: { id } });
       } else {
-        const body = typeof payload === "string" && payload.length > 0 ? JSON.parse(payload) : null;
         await db.idempotencyKey.update({
           where: { id },
           data: { state: "COMPLETED", responseCode: reply.statusCode, responseBody: body },

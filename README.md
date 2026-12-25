@@ -42,7 +42,7 @@ Live canvas seat maps, PostgreSQL row-locked holds, a transactional outbox, idem
 | Cache / bus | Redis (ioredis) with an in-process fallback; event bus is Redis pub/sub or PostgreSQL `LISTEN/NOTIFY` |
 | Worker | Same codebase, separate process: outbox dispatcher, hold sweeper, payment reconciler, maintenance |
 | Web | React 19, Vite 8, Tailwind CSS 4, TanStack Query, Zustand, react-router 7, canvas rendering |
-| Tests | Vitest 5 against a real PostgreSQL: 103 tests (unit, integration, concurrency proof) |
+| Tests | Vitest 5 against a real PostgreSQL: 136 tests (unit, integration, concurrency proof) |
 | Delivery | Multi-stage Dockerfile (api, worker, migrate, web), Caddy, PgBouncer, GitHub Actions |
 
 ## Architecture
